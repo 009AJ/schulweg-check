@@ -149,6 +149,9 @@
       -webkit-tap-highlight-color: transparent;
     }
     
+    .more-exports { margin-top: 6px; }
+    .more-exports summary { cursor: pointer; color: #6b7280; font-size: 14px; padding: 8px 0; }
+    .more-exports-hint { font-size: 13px; color: #92400e; background: #fef3c7; padding: 8px 10px; border-radius: 8px; margin: 6px 0 10px; }
     .export-btn {
       width: 100%;
       padding: 14px;
@@ -715,12 +718,18 @@
       </div>
 
       <div class="admin-section">
-        <h3>📤 Export für QGIS</h3>
-        <button class="export-btn export-geo" id="btnExportAll">📥 Alle Meldungen (GeoJSON)</button>
-        <button class="export-btn export-geo" style="background:#dc2626" id="btnExportDanger">📥 Nur Gefahrenstellen</button>
-        <button class="export-btn export-geo" style="background:#059669" id="btnExportGood">📥 Nur gute Stellen</button>
-        <button class="export-btn export-qml" id="btnExportQML">🎨 QGIS-Stildatei</button>
-        <button class="export-btn export-csv" id="btnExportCSV">📥 CSV für Excel</button>
+        <h3>📤 Ergebnisse weitergeben</h3>
+        <p>Eine Datei für die zuständige Stelle, zum Beispiel Gemeinde oder Verkehrsbehörde. Sie enthält <strong>keine Namen</strong> der Kinder.</p>
+        <button class="export-btn export-geo" id="btnShareResults">📤 Ergebnisse weitergeben</button>
+        <details class="more-exports">
+          <summary>Weitere Exporte für Schule und Planung</summary>
+          <p class="more-exports-hint">⚠️ Diese Dateien enthalten die Vornamen der Kinder. Bitte nur innerhalb der Schule verwenden.</p>
+          <button class="export-btn export-geo" id="btnExportAll">📥 Alle Meldungen (GeoJSON)</button>
+          <button class="export-btn export-geo" style="background:#dc2626" id="btnExportDanger">📥 Nur Gefahrenstellen</button>
+          <button class="export-btn export-geo" style="background:#059669" id="btnExportGood">📥 Nur gute Stellen</button>
+          <button class="export-btn export-csv" id="btnExportCSV">📥 CSV für Excel</button>
+          <button class="export-btn export-qml" id="btnExportQML">🎨 QGIS-Stildatei</button>
+        </details>
       </div>
 
       <div class="admin-section">
@@ -834,6 +843,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     document.getElementById('backFromScan').addEventListener('click', stopScanAndGoBack);
     document.getElementById('btnDeleteOwn').addEventListener('click', deleteAll);
     document.getElementById('btnStartScan').addEventListener('click', startScan);
+    document.getElementById('btnShareResults').addEventListener('click', exportShareGeoJSON);
     document.getElementById('btnExportAll').addEventListener('click', exportAllGeoJSON);
     document.getElementById('btnExportDanger').addEventListener('click', exportDangerGeoJSON);
     document.getElementById('btnExportGood').addEventListener('click', exportGoodGeoJSON);
@@ -861,7 +871,9 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       document.getElementById('count').textContent = reports.length;
     }
 
+    var qrRotateTimer = null;
     function hideAllViews() {
+      if (qrRotateTimer) { clearInterval(qrRotateTimer); qrRotateTimer = null; }
       document.body.classList.remove('admin-wide', 'scanning-wide');
       document.getElementById('homeView').classList.add('hidden');
       document.getElementById('dangerView').classList.add('hidden');
@@ -1130,6 +1142,13 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       currentQR = 0;
       hideAllViews();
       document.getElementById('qrView').classList.remove('hidden');
+      // Mehrere Codes: automatisch durchwechseln, Kind haelt das Handy nur hin
+      if (qrCodes.length > 1) {
+        qrRotateTimer = setInterval(function() {
+          currentQR = (currentQR + 1) % qrCodes.length;
+          updateQRDisplay();
+        }, 2000);
+      }
       document.getElementById('qrName').textContent = name + ' (' + cls + ')';
       document.getElementById('qrCount').textContent = reports.length + ' Meldung' + (reports.length > 1 ? 'en' : '');
       
@@ -1161,7 +1180,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         document.getElementById('qrPageInfo').textContent = (currentQR + 1) + ' / ' + qrCodes.length;
         document.getElementById('qrPrev').disabled = currentQR === 0;
         document.getElementById('qrNext').disabled = currentQR === qrCodes.length - 1;
-        partInfo.textContent = '⚠️ Zeige BEIDE Codes! (' + (currentQR + 1) + ' von ' + qrCodes.length + ')';
+        partInfo.textContent = '📱 Handy einfach hinhalten – die Codes wechseln von selbst (' + (currentQR + 1) + ' von ' + qrCodes.length + ')';
       } else {
         pager.classList.add('hidden');
         partInfo.classList.add('hidden');
@@ -1243,6 +1262,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     }
 
     var pendingScans = {}; // Speichert unvollständige mehrteilige Scans
+    var completedScans = {}; // scanKey -> Zeitpunkt, damit ein noch hingehaltenes Handy nicht neu startet
 
     function processScannedData(data) {
       // Prüfen ob es ein Teilcode ist
@@ -1250,6 +1270,12 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         // Mehrteiliger QR-Code
         var scanKey = data.n + '_' + data.c; // Eindeutiger Schlüssel pro Kind
         
+        // Kind ist gerade fertig gescannt und haelt das Handy noch hin
+        if (completedScans[scanKey] && Date.now() - completedScans[scanKey] < 15000) {
+          setTimeout(function() { if (scanning) requestAnimationFrame(scanLoop); }, 400);
+          return;
+        }
+
         if (!pendingScans[scanKey]) {
           pendingScans[scanKey] = {
             name: data.n,
@@ -1270,13 +1296,13 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         if (receivedParts < data.tp) {
           // Noch nicht vollständig
           status.className = 'scan-status scan-waiting';
-          status.textContent = '📱 ' + data.n + ': Teil ' + data.p + '/' + data.tp + ' ✓ - Jetzt Teil ' + (receivedParts + 1) + ' scannen!';
+          status.textContent = '📱 ' + data.n + ': ' + receivedParts + ' von ' + data.tp + ' Codes erfasst – Handy weiter hinhalten';
           
           setTimeout(function() {
             if (scanning) {
               requestAnimationFrame(scanLoop);
             }
-          }, 1500);
+          }, 400);
           return;
         }
         
@@ -1297,6 +1323,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         
         // Pending löschen
         delete pendingScans[scanKey];
+        completedScans[scanKey] = Date.now();
         
         status.className = 'scan-status scan-success';
         status.textContent = '✓ ' + data.n + ': Alle ' + data.tp + ' Teile - ' + imported + ' Meldungen hinzugefügt!';
@@ -1491,6 +1518,32 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
           }
         };
       })};
+    }
+
+    // Fuer die Weitergabe an die zustaendige Stelle: ohne Namen, Zeit nur als Datum
+    function createShareGeoJSON(data) {
+      return { type: 'FeatureCollection', features: data.map(function(r) {
+        var typeName = r.type === 'danger' ? 'Gefahrenstelle' : 'Gute Stelle';
+        return {
+          type: 'Feature',
+          geometry: { type: 'Point', coordinates: [r.lng, r.lat] },
+          properties: {
+            name: r.categoryLabel,
+            type: r.type,
+            typeLabel: typeName,
+            category: r.category,
+            categoryLabel: r.categoryLabel,
+            childClass: r.childClass,
+            childTransport: r.childTransport || '',
+            childDirection: r.childDirection || '',
+            date: (r.timestamp || '').substring(0, 10)
+          }
+        };
+      })};
+    }
+    function exportShareGeoJSON() {
+      if (!allReports.length) { alert('Noch keine Meldungen gesammelt.'); return; }
+      download(JSON.stringify(createShareGeoJSON(allReports), null, 2), 'schulweg-ergebnisse.geojson', 'application/octet-stream');
     }
 
     function exportAllGeoJSON() {
