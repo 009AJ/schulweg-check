@@ -1,4 +1,4 @@
-var CACHE_NAME = 'schulweg-detektive-v22';
+var CACHE_NAME = 'schulweg-detektive-v23';
 var urlsToCache = [
   './',
   './index.html',

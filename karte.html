@@ -404,6 +404,7 @@
       });
       
       updateStats();
+      saveState();
       
       if (bounds.length > 0) {
         map.fitBounds(bounds, { padding: [50, 50] });
@@ -577,6 +578,30 @@
       }
     });
     
+    // Stand im Browser merken, damit Neuladen oder Schliessen nichts verliert
+    var STORAGE_KEY = 'schulwegKarteStand';
+    function saveState() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(allPoints));
+      } catch (e) {
+        // Speicher voll oder gesperrt (z. B. privates Fenster) - Karte laeuft ohne Merken weiter
+      }
+    }
+    function restoreState() {
+      try {
+        var saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]');
+        if (Array.isArray(saved) && saved.length > 0) {
+          allPoints = saved.filter(function(p) {
+            return p && typeof p.lat === 'number' && typeof p.lng === 'number';
+          });
+          renderAllPoints();
+        }
+      } catch (e) {
+        // unlesbarer Stand - leer starten
+      }
+    }
+    restoreState();
+
     // Ort-Suche via Nominatim (OpenStreetMap)
     function searchLocation() {
       var query = document.getElementById('searchInput').value.trim();
